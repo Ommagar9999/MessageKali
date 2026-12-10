@@ -1,0 +1,10 @@
+**/node_modules/
+**/target/
+**/dist/
+backend/messagekali/data/
+*.mv.db
+*.trace.db
+.env
+.env.*
+!.env.example
+.DS_Store
