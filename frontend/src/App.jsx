@@ -4,17 +4,26 @@ import { Send, MessageCircle, Users } from "lucide-react";
 import { Client } from "@stomp/stompjs";
 import "./App.css";
 
-const API_URL = "http://localhost:8080";
+// Live Render Backend
+const API_URL = "https://messagekali-backend.onrender.com";
+const WS_URL = "wss://messagekali-backend.onrender.com/ws";
 
 function createUsername() {
   const names = [
-    "PixelBoy", "ChaiLover", "MemeKing",
-    "CampusHero", "LazyCoder", "Foodie",
-    "NightOwl", "CodingNinja"
+    "PixelBoy",
+    "ChaiLover",
+    "MemeKing",
+    "CampusHero",
+    "LazyCoder",
+    "Foodie",
+    "NightOwl",
+    "CodingNinja"
   ];
 
-  return names[Math.floor(Math.random() * names.length)] +
-    Math.floor(10 + Math.random() * 90);
+  return (
+    names[Math.floor(Math.random() * names.length)] +
+    Math.floor(10 + Math.random() * 90)
+  );
 }
 
 export default function App() {
@@ -46,8 +55,9 @@ export default function App() {
         }
       });
 
-      return [...allMessages.values()]
-        .sort((a, b) => a.id - b.id);
+      return [...allMessages.values()].sort(
+        (a, b) => a.id - b.id
+      );
     });
   }
 
@@ -55,7 +65,7 @@ export default function App() {
     let active = true;
 
     const client = new Client({
-      brokerURL: `${API_URL.replace("http", "ws")}/ws`,
+      brokerURL: WS_URL,
       reconnectDelay: 5000,
 
       onConnect: () => {
@@ -64,8 +74,12 @@ export default function App() {
         setConnected(true);
 
         client.subscribe("/topic/messages", (frame) => {
-          const received = JSON.parse(frame.body);
-          addMessages([received]);
+          try {
+            const received = JSON.parse(frame.body);
+            addMessages([received]);
+          } catch (error) {
+            console.error("Message error:", error);
+          }
         });
 
         fetch(`${API_URL}/api/messages`, {
@@ -75,6 +89,7 @@ export default function App() {
             if (!response.ok) {
               throw new Error("History loading failed");
             }
+
             return response.json();
           })
           .then((data) => {
@@ -88,11 +103,19 @@ export default function App() {
           });
       },
 
-      onDisconnect: () => setConnected(false),
-      onWebSocketClose: () => setConnected(false),
+      onDisconnect: () => {
+        if (active) setConnected(false);
+      },
+
+      onWebSocketClose: () => {
+        if (active) setConnected(false);
+      },
 
       onStompError: (frame) => {
-        console.error("Chat error:", frame.headers.message);
+        console.error(
+          "Chat error:",
+          frame.headers.message
+        );
       }
     });
 
@@ -110,7 +133,14 @@ export default function App() {
 
     const content = message.trim();
 
-    if (!content || !connected || content.length > 500) return;
+    if (
+      !content ||
+      !connected ||
+      content.length > 500 ||
+      !clientRef.current?.connected
+    ) {
+      return;
+    }
 
     clientRef.current.publish({
       destination: "/app/chat",
@@ -140,13 +170,19 @@ export default function App() {
       <main className="chat">
         <div className="welcome">
           <h1>Welcome to MessageKali 👋</h1>
-          <p>Raisoni students. One place. Unlimited conversations.</p>
+
+          <p>
+            Raisoni students. One place. Unlimited conversations.
+          </p>
+
           <small>You are {username}</small>
         </div>
 
         <div className="messages">
           {loading && (
-            <p className="empty">Loading chat history...</p>
+            <p className="empty">
+              Loading chat history...
+            </p>
           )}
 
           {!loading && messages.length === 0 && (
@@ -178,7 +214,10 @@ export default function App() {
             disabled={!connected}
           />
 
-          <button type="submit" disabled={!connected || !message.trim()}>
+          <button
+            type="submit"
+            disabled={!connected || !message.trim()}
+          >
             <Send size={20} />
           </button>
         </form>
