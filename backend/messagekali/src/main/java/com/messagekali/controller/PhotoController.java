@@ -75,29 +75,38 @@ public class PhotoController {
             @RequestParam("file") MultipartFile file,
             @RequestParam("uploaderId") String uploaderId) {
 
+        // Step 1: Validate request
         try {
             UUID.fromString(uploaderId);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest()
+                .body("Invalid uploader ID.");
+        }
 
-            if (file == null || file.isEmpty()) {
-                return ResponseEntity.badRequest()
-                    .body("Please select a photo.");
-            }
+        if (file == null || file.isEmpty()) {
+            return ResponseEntity.badRequest()
+                .body("Please select a photo.");
+        }
 
-            if (file.getSize() > MAX_SIZE) {
-                return ResponseEntity.badRequest()
-                    .body("Maximum photo size is 5 MB.");
-            }
+        if (file.getSize() > MAX_SIZE) {
+            return ResponseEntity.badRequest()
+                .body("Maximum photo size is 5 MB.");
+        }
 
-            if (!ALLOWED_TYPES.contains(file.getContentType())) {
-                return ResponseEntity.badRequest()
-                    .body("Only JPG, PNG and WEBP images are allowed.");
-            }
+        if (!ALLOWED_TYPES.contains(file.getContentType())) {
+            return ResponseEntity.badRequest()
+                .body("Only JPG, PNG and WEBP images are allowed.");
+        }
 
-            if (photoRepository.countByUploaderId(uploaderId) >= 5) {
-                return ResponseEntity.badRequest()
-                    .body("You have reached the 5 photo limit.");
-            }
+        if (photoRepository.countByUploaderId(uploaderId) >= 5) {
+            return ResponseEntity.badRequest()
+                .body("You have reached the 5 photo limit.");
+        }
 
+        String stage = "CLOUDINARY_UPLOAD";
+
+        try {
+            // Step 2: Upload to Cloudinary
             Map<?, ?> result = cloudinary.uploader().upload(
                 file.getBytes(),
                 Map.of(
@@ -106,8 +115,22 @@ public class PhotoController {
                 )
             );
 
+            // Step 3: Check Cloudinary response
+            stage = "IMAGE_URL";
+
+            Object secureUrl = result.get("secure_url");
+
+            if (secureUrl == null || secureUrl.toString().isBlank()) {
+                throw new IllegalStateException(
+                    "Cloudinary did not return secure_url."
+                );
+            }
+
+            // Step 4: Save photo in database
+            stage = "DATABASE_SAVE";
+
             CommunityPhoto photo = new CommunityPhoto();
-            photo.setImageUrl(result.get("secure_url").toString());
+            photo.setImageUrl(secureUrl.toString());
             photo.setUploaderId(uploaderId);
 
             CommunityPhoto saved = photoRepository.save(photo);
@@ -120,13 +143,21 @@ public class PhotoController {
                 0
             ));
 
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest()
-                .body("Invalid uploader ID.");
         } catch (Exception e) {
+
+            // Log diagnostic details without exposing credentials
+            System.err.println("PHOTO UPLOAD FAILED AT: " + stage);
+            System.err.println("ERROR TYPE: " +
+                e.getClass().getSimpleName());
+
             e.printStackTrace();
-            return ResponseEntity.internalServerError()
-                .body("Photo upload failed.");
+
+            Map<String, String> error = new HashMap<>();
+            error.put("message", "Photo upload failed.");
+            error.put("failedAt", stage);
+            error.put("errorType", e.getClass().getSimpleName());
+
+            return ResponseEntity.internalServerError().body(error);
         }
     }
 }
