@@ -124,6 +124,7 @@ public class PhotoController {
             return ResponseEntity.badRequest()
                 .body("Invalid uploader ID.");
         } catch (Exception e) {
+            e.printStackTrace();
             return ResponseEntity.internalServerError()
                 .body("Photo upload failed.");
         }
