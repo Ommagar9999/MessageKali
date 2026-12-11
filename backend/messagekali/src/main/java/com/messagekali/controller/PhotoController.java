@@ -1,4 +1,3 @@
-
 package com.messagekali.controller;
 
 import com.cloudinary.Cloudinary;
@@ -33,6 +32,7 @@ public class PhotoController {
             Cloudinary cloudinary,
             CommunityPhotoRepository photoRepository,
             PhotoRatingRepository ratingRepository) {
+
         this.cloudinary = cloudinary;
         this.photoRepository = photoRepository;
         this.ratingRepository = ratingRepository;
@@ -48,9 +48,11 @@ public class PhotoController {
 
     @GetMapping
     public List<PhotoResponse> getPhotos() {
+
         return photoRepository.findAllByOrderByCreatedAtDesc()
             .stream()
             .map(photo -> {
+
                 List<PhotoRating> ratings =
                     ratingRepository.findByPhotoId(photo.getId());
 
@@ -75,10 +77,11 @@ public class PhotoController {
             @RequestParam("file") MultipartFile file,
             @RequestParam("uploaderId") String uploaderId) {
 
-        // Step 1: Validate request
         try {
             UUID.fromString(uploaderId);
+
         } catch (IllegalArgumentException e) {
+
             return ResponseEntity.badRequest()
                 .body("Invalid uploader ID.");
         }
@@ -106,7 +109,8 @@ public class PhotoController {
         String stage = "CLOUDINARY_UPLOAD";
 
         try {
-            // Step 2: Upload to Cloudinary
+
+            // Step 1: Cloudinary upload
             Map<?, ?> result = cloudinary.uploader().upload(
                 file.getBytes(),
                 Map.of(
@@ -115,7 +119,7 @@ public class PhotoController {
                 )
             );
 
-            // Step 3: Check Cloudinary response
+            // Step 2: Check image URL
             stage = "IMAGE_URL";
 
             Object secureUrl = result.get("secure_url");
@@ -126,7 +130,7 @@ public class PhotoController {
                 );
             }
 
-            // Step 4: Save photo in database
+            // Step 3: Database save
             stage = "DATABASE_SAVE";
 
             CommunityPhoto photo = new CommunityPhoto();
@@ -145,19 +149,37 @@ public class PhotoController {
 
         } catch (Exception e) {
 
-            // Log diagnostic details without exposing credentials
-            System.err.println("PHOTO UPLOAD FAILED AT: " + stage);
+            System.err.println("================================");
+            System.err.println("PHOTO UPLOAD FAILED");
+            System.err.println("FAILED STAGE: " + stage);
             System.err.println("ERROR TYPE: " +
-                e.getClass().getSimpleName());
+                e.getClass().getName());
+            System.err.println("ERROR MESSAGE: " +
+                e.getMessage());
+
+            Throwable cause = e.getCause();
+
+            while (cause != null) {
+                System.err.println("ROOT CAUSE TYPE: " +
+                    cause.getClass().getName());
+                System.err.println("ROOT CAUSE MESSAGE: " +
+                    cause.getMessage());
+
+                cause = cause.getCause();
+            }
 
             e.printStackTrace();
 
+            System.err.println("================================");
+
             Map<String, String> error = new HashMap<>();
+
             error.put("message", "Photo upload failed.");
             error.put("failedAt", stage);
             error.put("errorType", e.getClass().getSimpleName());
 
-            return ResponseEntity.internalServerError().body(error);
+            return ResponseEntity.internalServerError()
+                .body(error);
         }
     }
 }
