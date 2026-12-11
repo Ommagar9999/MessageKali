@@ -1,3 +1,6 @@
+
+
+
 package com.messagekali.controller;
 
 import com.cloudinary.Cloudinary;
@@ -79,9 +82,7 @@ public class PhotoController {
 
         try {
             UUID.fromString(uploaderId);
-
         } catch (IllegalArgumentException e) {
-
             return ResponseEntity.badRequest()
                 .body("Invalid uploader ID.");
         }
@@ -106,20 +107,25 @@ public class PhotoController {
                 .body("You have reached the 5 photo limit.");
         }
 
-        String stage = "CLOUDINARY_UPLOAD";
+        String stage = "FILE_READ";
 
         try {
 
-            // Step 1: Cloudinary upload
+            // Step 1: Read uploaded file
+            byte[] fileBytes = file.getBytes();
+
+            // Step 2: Upload to Cloudinary
+            stage = "CLOUDINARY_REQUEST";
+
             Map<?, ?> result = cloudinary.uploader().upload(
-                file.getBytes(),
+                fileBytes,
                 Map.of(
                     "folder", "messagekali/community",
                     "resource_type", "image"
                 )
             );
 
-            // Step 2: Check image URL
+            // Step 3: Extract image URL
             stage = "IMAGE_URL";
 
             Object secureUrl = result.get("secure_url");
@@ -130,7 +136,7 @@ public class PhotoController {
                 );
             }
 
-            // Step 3: Database save
+            // Step 4: Save image details in database
             stage = "DATABASE_SAVE";
 
             CommunityPhoto photo = new CommunityPhoto();
@@ -139,44 +145,36 @@ public class PhotoController {
 
             CommunityPhoto saved = photoRepository.save(photo);
 
-            return ResponseEntity.ok(new PhotoResponse(
-                saved.getId(),
-                saved.getImageUrl(),
-                saved.getCreatedAt(),
-                0.0,
-                0
-            ));
+            return ResponseEntity.ok(
+                new PhotoResponse(
+                    saved.getId(),
+                    saved.getImageUrl(),
+                    saved.getCreatedAt(),
+                    0.0,
+                    0
+                )
+            );
 
         } catch (Exception e) {
 
-            System.err.println("================================");
-            System.err.println("PHOTO UPLOAD FAILED");
-            System.err.println("FAILED STAGE: " + stage);
-            System.err.println("ERROR TYPE: " +
-                e.getClass().getName());
-            System.err.println("ERROR MESSAGE: " +
-                e.getMessage());
+            Throwable root = e;
 
-            Throwable cause = e.getCause();
-
-            while (cause != null) {
-                System.err.println("ROOT CAUSE TYPE: " +
-                    cause.getClass().getName());
-                System.err.println("ROOT CAUSE MESSAGE: " +
-                    cause.getMessage());
-
-                cause = cause.getCause();
+            while (root.getCause() != null) {
+                root = root.getCause();
             }
-
-            e.printStackTrace();
-
-            System.err.println("================================");
 
             Map<String, String> error = new HashMap<>();
 
             error.put("message", "Photo upload failed.");
             error.put("failedAt", stage);
             error.put("errorType", e.getClass().getSimpleName());
+
+            error.put(
+                "errorDetail",
+                root.getMessage() == null
+                    ? "No error message available"
+                    : root.getMessage()
+            );
 
             return ResponseEntity.internalServerError()
                 .body(error);
